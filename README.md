@@ -58,6 +58,7 @@ shared/
 ├── .github/
 │   ├── workflows/
 │   │   ├── terragrunt-deploy.yml    # GitHub Actions workflow for deployments
+│   │   ├── helmfile-deploy.yml      # GitHub Actions workflow for Helmfile deployments
 │   │   └── README.md                # Workflow documentation
 │   └── SECRETS.md                   # Secrets configuration guide
 ├── iac/                             # Terragrunt configurations
