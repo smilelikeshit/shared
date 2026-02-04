@@ -1,0 +1,55 @@
+# this is helmfile deploy workflow for deployment helmfiles per environment and cluster
+name: Helmfile Deploy Workflow
+
+on:
+  push:
+    paths:
+      - 'modules/helmfile/**'
+      - '.github/workflows/helmfile-deploy.yml'
+
+jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      stg: ${{ steps.filter.outputs.stg }}
+      prod: ${{ steps.filter.outputs.prod }}
+    steps:
+      - uses: actions/checkout@v3
+      - uses: dorny/paths-filter@v2
+        id: filter
+        with:
+          filters: |
+            stg:
+              - 'modules/helmfile/**/stg/**'
+            prod:
+              - 'modules/helmfile/**/prod/**'
+
+  deploy-stg:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.stg == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Setup Helmfile
+        run: |
+          curl -L https://github.com/helmfile/helmfile/releases/download/v0.157.0/helmfile_0.157.0_linux_amd64.tar.gz | tar xz
+          sudo mv helmfile /usr/local/bin/
+      - name: Deploy to STG
+        run: |
+          helmfile -e stg apply
+        working-directory: modules/helmfile
+
+  deploy-prod:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.prod == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Setup Helmfile
+        run: |
+          curl -L https://github.com/helmfile/helmfile/releases/download/v0.157.0/helmfile_0.157.0_linux_amd64.tar.gz | tar xz
+          sudo mv helmfile /usr/local/bin/
+      - name: Deploy to PROD
+        run: |
+          helmfile -e prod apply
+        working-directory: modules/helmfile

@@ -1,0 +1,16 @@
+
+aws:
+  cloud_provider: "aws"
+  environments: 
+    id: 
+      region: "ap-southeast-3"
+    sg: 
+      region: "ap-southeast-1"
+      
+gcp:
+  cloud_provider: "gcp"
+  environments: 
+    id: 
+      region: "asia-southeast3"
+    sg: 
+      region: "asia-southeast1"

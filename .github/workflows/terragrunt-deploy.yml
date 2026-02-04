@@ -1,0 +1,415 @@
+name: Terragrunt Deploy
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    tags:
+      - 'v*'
+    paths:
+      - 'iac/**'
+      - 'modules/terraform/**'
+      - '.github/workflows/terragrunt-deploy.yml'
+  pull_request:
+    paths:
+      - 'iac/**'
+      - 'modules/terraform/**'
+      - '.github/workflows/terragrunt-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      project:
+        description: 'Project to deploy (project_alpha, project_beta, or all)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - project_alpha
+          - project_beta
+      environment:
+        description: 'Environment to deploy (prod, stg, or all)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - prod
+          - stg
+      action:
+        description: 'Action to perform'
+        required: true
+        default: 'apply'
+        type: choice
+        options:
+          - apply
+          - plan
+          - validate
+
+env:
+  TERRAGRUNT_VERSION: '0.54.0'
+  TERRAFORM_VERSION: '1.5.7'
+  AWS_REGION: 'us-east-1'
+
+jobs:
+  detect-changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      project_alpha: ${{ steps.changes.outputs.project_alpha }}
+      project_beta: ${{ steps.changes.outputs.project_beta }}
+      modules_changed: ${{ steps.changes.outputs.modules_changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect Changes
+        id: changes
+        uses: dorny/paths-filter@v2
+        with:
+          filters: |
+            project_alpha:
+              - 'iac/project/project_alpha/**'
+            project_beta:
+              - 'iac/project/project_beta/**'
+            modules_changed:
+              - 'modules/terraform/**'
+
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    needs: detect-changes
+    if: |
+      needs.detect-changes.outputs.project_alpha == 'true' ||
+      needs.detect-changes.outputs.project_beta == 'true' ||
+      needs.detect-changes.outputs.modules_changed == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Setup Terragrunt
+        uses: autero1/action-terragrunt@v1.1.0
+        with:
+          terragrunt_version: ${{ env.TERRAGRUNT_VERSION }}
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure GCP Credentials
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_CREDENTIALS }}
+
+      - name: Validate All
+        run: |
+          cd iac
+          terragrunt run-all validate --terragrunt-non-interactive --terragrunt-log-level=info
+
+  plan-project-alpha:
+    name: Plan Project Alpha
+    runs-on: ubuntu-latest
+    needs: [detect-changes, validate]
+    if: |
+      needs.detect-changes.outputs.project_alpha == 'true' ||
+      needs.detect-changes.outputs.modules_changed == 'true'
+    strategy:
+      matrix:
+        environment: [prod, stg]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Setup Terragrunt
+        uses: autero1/action-terragrunt@v1.1.0
+        with:
+          terragrunt_version: ${{ env.TERRAGRUNT_VERSION }}
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure GCP Credentials
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_CREDENTIALS }}
+
+      - name: Plan ${{ matrix.environment }}
+        run: |
+          cd iac/project/project_alpha/${{ matrix.environment }}
+          terragrunt plan --terragrunt-non-interactive --terragrunt-log-level=info --terragrunt-include-external-dependencies
+
+      - name: Upload Plan Output
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-project-alpha-${{ matrix.environment }}
+          path: iac/project/project_alpha/${{ matrix.environment }}/plan.out
+          retention-days: 7
+        continue-on-error: true
+
+  plan-project-beta:
+    name: Plan Project Beta
+    runs-on: ubuntu-latest
+    needs: [detect-changes, validate]
+    if: |
+      needs.detect-changes.outputs.project_beta == 'true' ||
+      needs.detect-changes.outputs.modules_changed == 'true'
+    strategy:
+      matrix:
+        environment: [prod, stg]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Setup Terragrunt
+        uses: autero1/action-terragrunt@v1.1.0
+        with:
+          terragrunt_version: ${{ env.TERRAGRUNT_VERSION }}
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure GCP Credentials
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_CREDENTIALS }}
+
+      - name: Plan ${{ matrix.environment }}
+        run: |
+          cd iac/project/project_beta/${{ matrix.environment }}
+          terragrunt plan --terragrunt-non-interactive --terragrunt-log-level=info --terragrunt-include-external-dependencies
+
+      - name: Upload Plan Output
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-project-beta-${{ matrix.environment }}
+          path: iac/project/project_beta/${{ matrix.environment }}/plan.out
+          retention-days: 7
+        continue-on-error: true
+
+  apply-project-alpha:
+    name: Apply Project Alpha
+    runs-on: ubuntu-latest
+    needs: [detect-changes, plan-project-alpha]
+    if: |
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (needs.detect-changes.outputs.project_alpha == 'true' ||
+       needs.detect-changes.outputs.modules_changed == 'true')
+    environment:
+      name: project-alpha-${{ matrix.environment }}
+      url: https://console.cloud.google.com
+    strategy:
+      matrix:
+        environment: [prod, stg]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Setup Terragrunt
+        uses: autero1/action-terragrunt@v1.1.0
+        with:
+          terragrunt_version: ${{ env.TERRAGRUNT_VERSION }}
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure GCP Credentials
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_CREDENTIALS }}
+
+      - name: Apply ${{ matrix.environment }}
+        run: |
+          cd iac/project/project_alpha/${{ matrix.environment }}
+          terragrunt apply --terragrunt-non-interactive --terragrunt-log-level=info --terragrunt-include-external-dependencies
+
+  apply-project-beta:
+    name: Apply Project Beta
+    runs-on: ubuntu-latest
+    needs: [detect-changes, plan-project-beta]
+    if: |
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (needs.detect-changes.outputs.project_beta == 'true' ||
+       needs.detect-changes.outputs.modules_changed == 'true')
+    environment:
+      name: project-beta-${{ matrix.environment }}
+      url: https://console.aws.amazon.com
+    strategy:
+      matrix:
+        environment: [prod, stg]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Setup Terragrunt
+        uses: autero1/action-terragrunt@v1.1.0
+        with:
+          terragrunt_version: ${{ env.TERRAGRUNT_VERSION }}
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure GCP Credentials
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_CREDENTIALS }}
+
+      - name: Apply ${{ matrix.environment }}
+        run: |
+          cd iac/project/project_beta/${{ matrix.environment }}
+          terragrunt apply --terragrunt-non-interactive --terragrunt-log-level=info --terragrunt-include-external-dependencies
+
+  workflow-dispatch-deploy:
+    name: Manual Deploy
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    needs: validate
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Setup Terragrunt
+        uses: autero1/action-terragrunt@v1.1.0
+        with:
+          terragrunt_version: ${{ env.TERRAGRUNT_VERSION }}
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure GCP Credentials
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_CREDENTIALS }}
+
+      - name: Deploy ${{ github.event.inputs.project }} - ${{ github.event.inputs.environment }}
+        run: |
+          PROJECT=${{ github.event.inputs.project }}
+          ENV=${{ github.event.inputs.environment }}
+          ACTION=${{ github.event.inputs.action }}
+
+          if [ "$PROJECT" == "all" ]; then
+            PROJECTS="project_alpha project_beta"
+          else
+            PROJECTS="$PROJECT"
+          fi
+
+          if [ "$ENV" == "all" ]; then
+            ENVIRONMENTS="prod stg"
+          else
+            ENVIRONMENTS="$ENV"
+          fi
+
+          for proj in $PROJECTS; do
+            for env in $ENVIRONMENTS; do
+              echo "Running $ACTION for $proj/$env"
+              cd iac/project/$proj/$env
+              terragrunt $ACTION --terragrunt-non-interactive --terragrunt-log-level=info --terragrunt-include-external-dependencies
+              cd -
+            done
+          done
+
+  release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [apply-project-alpha, apply-project-beta]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate Release Notes
+        id: release_notes
+        run: |
+          echo "## Release ${{ github.ref_name }}" > release_notes.md
+          echo "" >> release_notes.md
+          echo "### Changes in this release" >> release_notes.md
+          echo "" >> release_notes.md
+          git log --pretty=format:"- %s" $(git describe --tags --abbrev=0 HEAD^)..HEAD >> release_notes.md
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          body_path: release_notes.md
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  notify:
+    name: Notify
+    runs-on: ubuntu-latest
+    needs: [apply-project-alpha, apply-project-beta]
+    if: always()
+    steps:
+      - name: Send Slack Notification
+        if: ${{ secrets.SLACK_WEBHOOK_URL != '' }}
+        uses: slackapi/slack-github-action@v1
+        with:
+          payload: |
+            {
+              "text": "Terragrunt Deploy - ${{ github.event_name }}",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Terragrunt Deploy*\n*Status:* ${{ job.status }}\n*Ref:* ${{ github.ref }}\n*Actor:* ${{ github.actor }}"
+                  }
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

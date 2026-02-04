@@ -1,0 +1,8 @@
+fullNameOverride: nginx
+labels:
+  app: nginx
+  environment: stg
+
+service:
+  type: LoadBalancer
+  port: 80

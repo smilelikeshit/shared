@@ -1,0 +1,17 @@
+repositories:
+  - name: stable
+    url: https://charts.helm.sh/stable
+
+releases: 
+  - name: my-aws-app
+    namespace: default
+    chart: stable/nginx
+    version: "1.2.3"
+    values:
+      - {{ requiredEnv "ENV" | eq {{ requiredEnv "ENV"}} }}/nginx.yaml
+    secrets:
+      - {{ requiredEnv "ENV" | eq {{ requiredEnv "ENV"}}/nginx-secret.yaml }}
+    installed: {{ requiredEnv "ENV" | eq "prod" or eq "stg" }} # will installed with env stg or prod
+    labels:
+      app: nginx
+      environment: {{ requiredEnv "ENV" | eq {{ requiredEnv "ENV"}} }}
